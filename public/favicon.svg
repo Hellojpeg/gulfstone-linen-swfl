@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Gulfstone & Linen">
+  <rect width="64" height="64" rx="14" fill="#0F2430" />
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#E3C794" stroke-opacity="0.45" stroke-width="1.5" />
+  <path d="M32 13L38 19L32 25L26 19Z" fill="#234E44" stroke="#E3C794" stroke-width="1.5" />
+  <text
+    x="32"
+    y="47"
+    text-anchor="middle"
+    fill="#FAF8F4"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="22"
+    font-weight="600"
+    letter-spacing="1"
+  >GL</text>
+</svg>
