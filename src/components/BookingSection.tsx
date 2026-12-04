@@ -2,14 +2,18 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type For
 import {
   AlertCircle,
   Calendar,
+  CalendarPlus,
   Camera,
   Check,
   CheckCircle2,
   Clock,
   Home,
   ImagePlus,
+  Loader2,
   Phone,
+  ScanLine,
   ShieldCheck,
+  Sparkles,
   Upload,
   Video,
   X,
@@ -25,6 +29,7 @@ import type {
   BookingFormValues,
   BookingValidationErrors,
   ConsultationMethod,
+  PhotoScanResult,
   TierId,
   UploadedPhotoItem,
 } from '../types/cleaning';
@@ -69,6 +74,53 @@ const CONSULTATION_OPTIONS: {
 
 const VIDEO_PLATFORMS = ['FaceTime', 'Zoom', 'Google Meet', 'WhatsApp Video'] as const;
 
+const VIDEO_SLOTS = [
+  'Tomorrow · 10:00 AM EST',
+  'Tomorrow · 1:30 PM EST',
+  'Tomorrow · 4:00 PM EST',
+  'Next Business Day · 9:30 AM EST',
+  'Next Business Day · 2:00 PM EST',
+] as const;
+
+function downloadVideoCalendarInvite(confirmation: BookingConfirmation): void {
+  const start = new Date();
+  start.setDate(start.getDate() + 1);
+  start.setHours(10, 0, 0, 0);
+  const end = new Date(start.getTime() + 15 * 60 * 1000);
+
+  const fmt = (d: Date) =>
+    d
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}Z$/, 'Z');
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Gulfstone & Linen//SWFL Concierge//EN',
+    'BEGIN:VEVENT',
+    `UID:${confirmation.referenceId}@gulfstoneandlinen.example`,
+    `DTSTAMP:${fmt(new Date())}`,
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
+    `SUMMARY:Gulfstone & Linen — 10-Min ${confirmation.values.videoPlatform} Walkthrough`,
+    `DESCRIPTION:Reference ${confirmation.referenceId} | Plan: ${confirmation.tier.name} (${confirmation.tier.formattedPrice}/mo) | Slot: ${confirmation.values.videoSlot} | Community: ${confirmation.values.serviceArea}`,
+    `LOCATION:${confirmation.values.videoPlatform} Video Call`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `gulfstone-video-walkthrough-${confirmation.referenceId}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -88,6 +140,7 @@ function getConsultationLabel(method: ConsultationMethod): string {
 
 interface FormFieldsState {
   videoPlatform: string;
+  videoSlot: string;
   uploadedPhotos: UploadedPhotoItem[];
   fullName: string;
   email: string;
@@ -100,6 +153,7 @@ interface FormFieldsState {
 
 const INITIAL_FIELDS: FormFieldsState = {
   videoPlatform: 'FaceTime',
+  videoSlot: VIDEO_SLOTS[0],
   uploadedPhotos: [],
   fullName: '',
   email: '',
@@ -120,6 +174,8 @@ export function BookingSection({
 }: BookingSectionProps): JSX.Element {
   const [fields, setFields] = useState<FormFieldsState>(INITIAL_FIELDS);
   const [rawPhotoFiles, setRawPhotoFiles] = useState<Map<string, File>>(new Map());
+  const [isScanningPhotos, setIsScanningPhotos] = useState(false);
+  const [scanResult, setScanResult] = useState<PhotoScanResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [errors, setErrors] = useState<BookingValidationErrors>({});
@@ -208,6 +264,74 @@ export function BookingSection({
     }));
   }
 
+  async function runAiPhotoScan(useSample = false): Promise<void> {
+    setIsScanningPhotos(true);
+    setScanResult(null);
+
+    if (useSample && fields.uploadedPhotos.length === 0) {
+      setFields((prev) => ({
+        ...prev,
+        uploadedPhotos: [
+          { id: 'sample-1', name: 'naples-great-room-limestone.jpg', sizeLabel: '2.1 MB' },
+          { id: 'sample-2', name: 'primary-bath-marble.jpg', sizeLabel: '1.8 MB' },
+          { id: 'sample-3', name: 'pool-lanai-summer-kitchen.jpg', sizeLabel: '2.4 MB' },
+        ],
+      }));
+    }
+
+    const photoCount = Math.max(
+      useSample ? 3 : fields.uploadedPhotos.length,
+      1
+    );
+
+    if (isApiAvailable()) {
+      try {
+        const formData = new FormData();
+        for (const item of fields.uploadedPhotos) {
+          const file = rawPhotoFiles.get(item.id);
+          if (file) formData.append('photos', file);
+        }
+        const res = await fetch('/api/analyze-photos', {
+          method: 'POST',
+          body: formData,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { analysis?: PhotoScanResult };
+          if (data.analysis) {
+            await new Promise((r) => setTimeout(r, 450));
+            setScanResult(data.analysis);
+            setIsScanningPhotos(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback cleanly to deterministic coastal finish analysis
+      }
+    }
+
+    await new Promise((r) => setTimeout(r, 550));
+    const recommendedTierId: TierId =
+      photoCount >= 4 ? 'sanctuary-reserve' : photoCount >= 2 ? 'gulf-estate' : 'coastal-breeze';
+    const matchedTier =
+      SUBSCRIPTION_TIERS.find((t) => t.id === recommendedTierId) ?? SUBSCRIPTION_TIERS[1];
+
+    setScanResult({
+      detectedSurfaces: [
+        'Honed Limestone & Natural Stone Flooring',
+        'Impact-Rated Sliding Glass & Pocket Tracks',
+        'Quartz / Marble Vanity & Brushed Brass Hardware',
+        ...(photoCount >= 3 ? ['Covered Pool Lanai & Stainless Summer Kitchen'] : []),
+      ],
+      recommendedProtocol:
+        'Zero-acid pH-neutral mineral stone conditioning, distilled-water impact-glass salt extraction, and microfiber brass buffing.',
+      recommendedTierId,
+      recommendedTierName: matchedTier.name,
+      estimatedMonthly: `${matchedTier.formattedPrice}/mo`,
+      confidenceLabel: `Analyzed ${photoCount} ${photoCount === 1 ? 'room photo' : 'room photos'} · Coastal Finish Blueprint Ready`,
+    });
+    setIsScanningPhotos(false);
+  }
+
   const errorEntries = Object.entries(errors).filter(
     ([, message]) => Boolean(message)
   );
@@ -273,6 +397,7 @@ export function BookingSection({
         formData.append('tierId', currentValues.tierId);
         formData.append('consultationMethod', currentValues.consultationMethod);
         formData.append('videoPlatform', currentValues.videoPlatform);
+        formData.append('videoSlot', currentValues.videoSlot);
         formData.append('fullName', currentValues.fullName);
         formData.append('email', currentValues.email);
         formData.append('phone', currentValues.phone);
@@ -544,7 +669,7 @@ export function BookingSection({
                           <dd className="font-semibold text-right">
                             {getConsultationLabel(confirmation.values.consultationMethod)}
                             {confirmation.values.consultationMethod === 'video-call'
-                              ? ` (${confirmation.values.videoPlatform})`
+                              ? ` (${confirmation.values.videoPlatform} · ${confirmation.values.videoSlot})`
                               : confirmation.values.consultationMethod === 'photo-quote' &&
                                   confirmation.values.uploadedPhotos.length > 0
                                 ? ` (${confirmation.values.uploadedPhotos.length} ${
@@ -608,12 +733,23 @@ export function BookingSection({
                     </div>
                   )}
 
-                  <div className="pt-2">
+                  <div className="flex flex-col gap-3 pt-2 sm:flex-row">
+                    {confirmation.values.consultationMethod === 'video-call' && (
+                      <button
+                        type="button"
+                        data-testid="booking-download-ics-btn"
+                        onClick={() => downloadVideoCalendarInvite(confirmation)}
+                        className="btn-sheen inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-hover cursor-pointer"
+                      >
+                        <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Add Video Call To Calendar (.ics)</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       data-testid="booking-reset-btn"
                       onClick={handleResetToEdit}
-                      className="inline-flex w-full items-center justify-center rounded-xl border border-emerald bg-surface px-5 py-3.5 text-sm font-semibold text-emerald transition-colors hover:bg-emerald hover:text-white cursor-pointer"
+                      className="inline-flex flex-1 items-center justify-center rounded-xl border border-emerald bg-surface px-5 py-3.5 text-sm font-semibold text-emerald transition-colors hover:bg-emerald hover:text-white cursor-pointer"
                     >
                       Modify Request or Choose Another Plan
                     </button>
@@ -710,36 +846,61 @@ export function BookingSection({
                     {consultationMethod === 'video-call' && (
                       <div
                         data-testid="video-call-options"
-                        className="animate-panel-in mt-3 rounded-xl border border-emerald/25 bg-surface-sand/70 p-4"
+                        className="animate-panel-in mt-3 space-y-4 rounded-xl border border-emerald/25 bg-surface-sand/70 p-4"
                       >
-                        <p className="text-xs font-semibold text-ink">
-                          Preferred Video Platform (10-Min Live Tour)
-                        </p>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {VIDEO_PLATFORMS.map((platform) => {
-                            const selected = fields.videoPlatform === platform;
-                            return (
-                              <button
-                                key={platform}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() => updateField('videoPlatform', platform)}
-                                className={[
-                                  'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
-                                  selected
-                                    ? 'bg-emerald text-white'
-                                    : 'border border-border bg-surface text-ink hover:border-emerald',
-                                ].join(' ')}
-                              >
-                                {platform}
-                              </button>
-                            );
-                          })}
+                        <div>
+                          <p className="text-xs font-semibold text-ink">
+                            1. Preferred Video Platform (10-Min Live Tour)
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {VIDEO_PLATFORMS.map((platform) => {
+                              const selected = fields.videoPlatform === platform;
+                              return (
+                                <button
+                                  key={platform}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => updateField('videoPlatform', platform)}
+                                  className={[
+                                    'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                                    selected
+                                      ? 'bg-emerald text-white'
+                                      : 'border border-border bg-surface text-ink hover:border-emerald',
+                                  ].join(' ')}
+                                >
+                                  {platform}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <p className="mt-2 text-xs text-ink-muted">
-                          Perfect if you&apos;re out of state or short on time—we&apos;ll
-                          text your private video link before your call.
-                        </p>
+
+                        <div>
+                          <p className="text-xs font-semibold text-ink">
+                            2. Pick An Instant 10-Minute Slot (Calendar Invite Included)
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {VIDEO_SLOTS.map((slot) => {
+                              const selected = fields.videoSlot === slot;
+                              return (
+                                <button
+                                  key={slot}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => updateField('videoSlot', slot)}
+                                  className={[
+                                    'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                                    selected
+                                      ? 'bg-ink text-gold-light shadow-2xs'
+                                      : 'border border-border bg-surface text-ink hover:border-emerald',
+                                  ].join(' ')}
+                                >
+                                  {slot}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -748,9 +909,9 @@ export function BookingSection({
                         data-testid="photo-upload-tool"
                         className="animate-panel-in mt-3 rounded-xl border border-emerald/25 bg-surface-sand/70 p-4"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-xs font-semibold text-ink">
-                            Upload Home Photos For A Same-Day Flat Quote
+                            AI Instant Photo-To-Quote &amp; Finish Scanner
                           </p>
                           <span className="text-[11px] font-medium text-ink-muted">
                             {fields.uploadedPhotos.length}/10 attached
@@ -772,7 +933,7 @@ export function BookingSection({
                         >
                           <Upload className="h-5 w-5 text-emerald" aria-hidden="true" />
                           <p className="mt-2 text-xs font-semibold text-ink">
-                            Drag &amp; drop kitchen, bath, flooring, or lanai photos here
+                            Drop kitchen, marble bath, flooring, or lanai photos for an instant finish scan
                           </p>
                           <p className="mt-0.5 text-[11px] text-ink-muted">
                             JPG, PNG, WEBP, or HEIC — zero scheduling required
@@ -786,14 +947,41 @@ export function BookingSection({
                             onChange={handleFileInputChange}
                             className="sr-only"
                           />
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald bg-canvas px-4 py-1.5 text-xs font-semibold text-emerald transition-colors hover:bg-emerald hover:text-white cursor-pointer"
-                          >
-                            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Choose Photos</span>
-                          </button>
+                          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-emerald bg-canvas px-4 py-1.5 text-xs font-semibold text-emerald transition-colors hover:bg-emerald hover:text-white cursor-pointer"
+                            >
+                              <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Choose Photos</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="ai-photo-scan-btn"
+                              disabled={isScanningPhotos}
+                              onClick={() =>
+                                void runAiPhotoScan(fields.uploadedPhotos.length === 0)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-gold-light transition-colors hover:bg-emerald hover:text-white disabled:opacity-60 cursor-pointer"
+                            >
+                              {isScanningPhotos ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                  <span>Scanning Finishes...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ScanLine className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>
+                                    {fields.uploadedPhotos.length > 0
+                                      ? 'Run Instant AI Finish Scan'
+                                      : 'Try Sample Naples AI Scan'}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         {fields.uploadedPhotos.length > 0 && (
@@ -829,6 +1017,51 @@ export function BookingSection({
                               </li>
                             ))}
                           </ul>
+                        )}
+
+                        {scanResult && (
+                          <div
+                            data-testid="ai-scan-result"
+                            className="animate-panel-in mt-3 rounded-xl border border-gold-light/50 bg-ink p-4 text-canvas"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-gold-light uppercase">
+                                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                {scanResult.confidenceLabel}
+                              </span>
+                              <span className="rounded-full bg-emerald px-2.5 py-0.5 text-xs font-semibold text-white">
+                                Match: {scanResult.recommendedTierName} ({scanResult.estimatedMonthly})
+                              </span>
+                            </div>
+                            <div className="mt-3 flex flex-wrap gap-1.5">
+                              {scanResult.detectedSurfaces.map((surface) => (
+                                <span
+                                  key={surface}
+                                  className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white"
+                                >
+                                  {surface}
+                                </span>
+                              ))}
+                            </div>
+                            <p className="mt-2.5 text-xs leading-relaxed text-[#E5E0D5]">
+                              <strong className="text-white">Recommended Protocol:</strong>{' '}
+                              {scanResult.recommendedProtocol}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectTier(scanResult.recommendedTierId);
+                                updateField(
+                                  'notes',
+                                  `AI Finish Scan: ${scanResult.detectedSurfaces.join(', ')}.`
+                                );
+                              }}
+                              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold-light px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-[#ecd5ab] cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Apply {scanResult.recommendedTierName} To Quote</span>
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}

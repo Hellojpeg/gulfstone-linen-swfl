@@ -82,6 +82,7 @@ export interface BookingFormValues {
   tierId: TierId;
   consultationMethod: ConsultationMethod;
   videoPlatform: string;
+  videoSlot: string;
   uploadedPhotos: UploadedPhotoItem[];
   fullName: string;
   email: string;
@@ -90,6 +91,15 @@ export interface BookingFormValues {
   homeSize: string;
   preferredDate: string;
   notes: string;
+}
+
+export interface PhotoScanResult {
+  detectedSurfaces: string[];
+  recommendedProtocol: string;
+  recommendedTierId: TierId;
+  recommendedTierName: string;
+  estimatedMonthly: string;
+  confidenceLabel: string;
 }
 
 export type BookingValidationErrors = Partial<Record<keyof BookingFormValues, string>>;

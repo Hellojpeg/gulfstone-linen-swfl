@@ -4,8 +4,8 @@ import { BRAND_INFO } from '../data/cleaningData';
 
 const NAV_LINKS = [
   { href: '#tiers', label: 'Monthly Plans' },
-  { href: '#experience', label: 'Coastal Care' },
-  { href: '#standards', label: 'Our Standards' },
+  { href: '#transformation', label: 'Before & After' },
+  { href: '#portal', label: 'Owner Portal' },
   { href: '#faq', label: 'FAQ' },
 ] as const;
 

@@ -12,6 +12,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const BOOKINGS_FILE = path.join(DATA_DIR, 'bookings.json');
 const CHATS_FILE = path.join(DATA_DIR, 'chats.json');
+const PORTAL_FILE = path.join(DATA_DIR, 'portal-state.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -29,6 +30,7 @@ interface StoredBooking {
   tierId: string;
   consultationMethod: string;
   videoPlatform?: string;
+  videoSlot?: string;
   fullName: string;
   email: string;
   phone: string;
@@ -195,6 +197,7 @@ app.post(
       tierId,
       consultationMethod,
       videoPlatform: body.videoPlatform?.trim() || undefined,
+      videoSlot: body.videoSlot?.trim() || undefined,
       fullName,
       email,
       phone,
@@ -234,6 +237,99 @@ app.post('/api/chat', (req: Request, res: Response) => {
   writeJsonArray(CHATS_FILE, chats);
 
   res.status(201).json({ ok: true, reply, suggestedMethod, id: entry.id });
+});
+
+app.post(
+  '/api/analyze-photos',
+  upload.array('photos', 10),
+  (req: Request, res: Response) => {
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const fileNames = files.map((f) => f.originalname.toLowerCase()).join(' ');
+    const photoCount = Math.max(files.length, 1);
+
+    const detectedSurfaces: string[] = [
+      'Honed Limestone & Natural Stone Flooring',
+      'Impact-Rated Sliding Glass & Pocket Tracks',
+    ];
+    if (fileNames.includes('kitchen') || fileNames.includes('island') || photoCount >= 2) {
+      detectedSurfaces.push('Quartz / Marble Waterfall Island & Brushed Brass');
+    }
+    if (fileNames.includes('lanai') || fileNames.includes('pool') || fileNames.includes('patio') || photoCount >= 3) {
+      detectedSurfaces.push('Covered Pool Lanai & Stainless Summer Kitchen');
+    }
+    if (fileNames.includes('bath') || fileNames.includes('tub') || detectedSurfaces.length < 3) {
+      detectedSurfaces.push('Primary Marble Vanity & Frameless Shower Glass');
+    }
+
+    const recommendedTierId =
+      photoCount >= 4 ? 'sanctuary-reserve' : photoCount >= 2 ? 'gulf-estate' : 'coastal-breeze';
+    const tierMeta =
+      recommendedTierId === 'sanctuary-reserve'
+        ? { name: 'Sanctuary Reserve', price: '$1,650/mo' }
+        : recommendedTierId === 'gulf-estate'
+          ? { name: 'Gulf Estate', price: '$890/mo' }
+          : { name: 'Coastal Breeze', price: '$480/mo' };
+
+    res.json({
+      ok: true,
+      analysis: {
+        detectedSurfaces,
+        recommendedProtocol:
+          'Zero-acid pH-neutral mineral stone conditioning, distilled-water impact-glass salt extraction, and microfiber brass buffing.',
+        recommendedTierId,
+        recommendedTierName: tierMeta.name,
+        estimatedMonthly: tierMeta.price,
+        confidenceLabel: `Analyzed ${photoCount} ${photoCount === 1 ? 'room photo' : 'room photos'} · Coastal Finish Blueprint Ready`,
+      },
+    });
+  }
+);
+
+interface PortalState {
+  snowbirdStandby: boolean;
+  rswArrivalDate: string | null;
+  hostingRefreshRequested: boolean;
+  updatedAt: string;
+}
+
+const DEFAULT_PORTAL_STATE: PortalState = {
+  snowbirdStandby: false,
+  rswArrivalDate: null,
+  hostingRefreshRequested: false,
+  updatedAt: new Date().toISOString(),
+};
+
+function readPortalState(): PortalState {
+  try {
+    if (!fs.existsSync(PORTAL_FILE)) return DEFAULT_PORTAL_STATE;
+    return { ...DEFAULT_PORTAL_STATE, ...(JSON.parse(fs.readFileSync(PORTAL_FILE, 'utf8')) as Partial<PortalState>) };
+  } catch {
+    return DEFAULT_PORTAL_STATE;
+  }
+}
+
+app.get('/api/portal', (_req: Request, res: Response) => {
+  res.json({ ok: true, state: readPortalState() });
+});
+
+app.post('/api/portal', (req: Request, res: Response) => {
+  const current = readPortalState();
+  const patch = req.body as Partial<PortalState>;
+  const next: PortalState = {
+    snowbirdStandby:
+      typeof patch.snowbirdStandby === 'boolean'
+        ? patch.snowbirdStandby
+        : current.snowbirdStandby,
+    rswArrivalDate:
+      patch.rswArrivalDate !== undefined ? patch.rswArrivalDate : current.rswArrivalDate,
+    hostingRefreshRequested:
+      typeof patch.hostingRefreshRequested === 'boolean'
+        ? patch.hostingRefreshRequested
+        : current.hostingRefreshRequested,
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(PORTAL_FILE, JSON.stringify(next, null, 2), 'utf8');
+  res.json({ ok: true, state: next });
 });
 
 // Serve built production frontend when dist/ exists

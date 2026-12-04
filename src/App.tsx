@@ -1,4 +1,5 @@
 import { useState, type JSX } from 'react';
+import { BeforeAfterShowcase } from './components/BeforeAfterShowcase';
 import { BookingSection } from './components/BookingSection';
 import { ConciergeChat } from './components/ConciergeChat';
 import { ExperienceShowcase } from './components/ExperienceShowcase';
@@ -13,6 +14,7 @@ import {
 import { PricingTiersSection } from './components/PricingTiersSection';
 import { RoomChecklistExplorer } from './components/RoomChecklistExplorer';
 import { RouteAvailabilityBar } from './components/RouteAvailabilityBar';
+import { SanctuaryPortalSection } from './components/SanctuaryPortalSection';
 import { StandardsSection } from './components/StandardsSection';
 import { TrustBar } from './components/TrustBar';
 import type { ConsultationMethod, TierId } from './types/cleaning';
@@ -77,7 +79,9 @@ export function App(): JSX.Element {
         />
         <HomeEstimatorSection onApplyEstimate={handleApplyEstimate} />
         <ExperienceShowcase onRequestQuote={handleRequestQuote} />
+        <BeforeAfterShowcase />
         <RoomChecklistExplorer onRequestQuote={handleRequestQuote} />
+        <SanctuaryPortalSection onRequestQuote={handleRequestQuote} />
         <StandardsSection onRequestQuote={handleRequestQuote} />
         <BookingSection
           selectedTierId={selectedTierId}
